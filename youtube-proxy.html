@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="referrer" content="no-referrer">
+    <title>YouTube Player</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: #000;
+            -webkit-overflow-scrolling: touch;
+        }
+        #player {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+        }
+    </style>
+</head>
+<body>
+    <div id="player"></div>
+    <script>
+        // Get video ID from URL parameter
+        const urlParams = new URLSearchParams(window.location.search);
+        const videoId = urlParams.get('videoId') || window.location.pathname.split('/').pop();
+
+        // Get player vars from URL
+        const playerVars = {};
+        urlParams.forEach((value, key) => {
+            if (key !== 'videoId') {
+                playerVars[key] = value;
+            }
+        });
+
+        // Load YouTube IFrame API
+        const tag = document.createElement('script');
+        tag.src = "https://www.youtube.com/iframe_api";
+        const firstScriptTag = document.getElementsByTagName('script')[0];
+        firstScriptTag.parentNode.insertBefore(tag, firstScriptTag);
+
+        let player;
+
+        // This function creates an <iframe> (and YouTube player)
+        function onYouTubeIframeAPIReady() {
+            player = new YT.Player('player', {
+                videoId: videoId,
+                playerVars: Object.assign({
+                    playsinline: 1,
+                    rel: 0,
+                    modestbranding: 1,
+                    enablejsapi: 1
+                }, playerVars),
+                events: {
+                    'onReady': onPlayerReady,
+                    'onStateChange': onPlayerStateChange,
+                    'onError': onPlayerError
+                }
+            });
+        }
+
+        function onPlayerReady(event) {
+            // Relay message to parent
+            if (window.parent !== window) {
+                window.parent.postMessage({
+                    event: 'onReady',
+                    info: {}
+                }, '*');
+            }
+        }
+
+        function onPlayerStateChange(event) {
+            // Relay message to parent
+            if (window.parent !== window) {
+                window.parent.postMessage({
+                    event: 'onStateChange',
+                    info: {
+                        playerState: event.data,
+                        currentTime: player.getCurrentTime(),
+                        duration: player.getDuration()
+                    }
+                }, '*');
+            }
+        }
+
+        function onPlayerError(event) {
+            // Relay message to parent
+            if (window.parent !== window) {
+                window.parent.postMessage({
+                    event: 'onError',
+                    info: {
+                        errorCode: event.data
+                    }
+                }, '*');
+            }
+        }
+
+        // Listen for commands from parent
+        window.addEventListener('message', function(event) {
+            if (!player || !player.playVideo) return;
+
+            const data = event.data;
+            if (typeof data === 'string') {
+                try {
+                    const parsed = JSON.parse(data);
+                    handleCommand(parsed);
+                } catch (e) {
+                    // Not JSON, ignore
+                }
+            } else if (typeof data === 'object') {
+                handleCommand(data);
+            }
+        });
+
+        function handleCommand(data) {
+            const { command, args } = data;
+
+            switch (command) {
+                case 'playVideo':
+                    player.playVideo();
+                    break;
+                case 'pauseVideo':
+                    player.pauseVideo();
+                    break;
+                case 'seekTo':
+                    player.seekTo(args[0], args[1] !== undefined ? args[1] : true);
+                    break;
+                case 'getCurrentTime':
+                    const time = player.getCurrentTime();
+                    window.parent.postMessage({
+                        event: 'getCurrentTime',
+                        info: { currentTime: time }
+                    }, '*');
+                    break;
+                case 'getDuration':
+                    const duration = player.getDuration();
+                    window.parent.postMessage({
+                        event: 'getDuration',
+                        info: { duration: duration }
+                    }, '*');
+                    break;
+            }
+        }
+    </script>
+</body>
+</html>
